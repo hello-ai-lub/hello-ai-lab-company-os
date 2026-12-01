@@ -106,8 +106,8 @@ async function uploadAttachments(files) {
         const originalName = sanitizeFilename(file.originalFilename);
         const fileBuffer = await readFile(file.filepath);
         const pathname = `order-attachments/${timestamp}-${randomUUID()}-${originalName}`;
-        const blob = await put(pathname, fileBuffer, {
-            access: 'public',
+        await put(pathname, fileBuffer, {
+            access: 'private',
             addRandomSuffix: false,
             contentType: file.mimetype || 'application/octet-stream'
         });
@@ -116,11 +116,19 @@ async function uploadAttachments(files) {
             name: originalName,
             size: Number(file.size || 0),
             type: String(file.mimetype || 'application/octet-stream'),
-            url: blob.url
+            content: fileBuffer.toString('base64')
         });
     }
 
     return uploaded;
+}
+
+function buildResendAttachments(uploadedAttachments) {
+    return uploadedAttachments.map((file) => ({
+        filename: file.name,
+        content: file.content,
+        content_type: file.type
+    }));
 }
 
 function buildAdminMailText(payload, attachmentLinks) {
@@ -137,7 +145,7 @@ function buildAdminMailText(payload, attachmentLinks) {
         : '- 未入力';
 
     const attachmentText = attachmentLinks.length
-        ? attachmentLinks.map((file, index) => `${index + 1}. ${file.name} (${Math.max(1, Math.round(file.size / 1024))}KB)\n   ${file.url}`).join('\n')
+        ? attachmentLinks.map((file, index) => `${index + 1}. ${file.name} (${Math.max(1, Math.round(file.size / 1024))}KB)`).join('\n')
         : 'なし';
 
     const referenceText = payload.referencePrice && payload.referencePrice.isCalculated
@@ -291,7 +299,8 @@ export default async function handler(request, response) {
             to: [contactToEmail],
             reply_to: payload.email,
             subject: `Hello Print Store｜新規お問い合わせ (${safeText(payload.productCode)} ${safeText(payload.productName)})`,
-            text: adminText
+            text: adminText,
+            ...(uploadedAttachments.length ? { attachments: buildResendAttachments(uploadedAttachments) } : {})
         });
 
         await sendResendEmail(resendApiKey, {
